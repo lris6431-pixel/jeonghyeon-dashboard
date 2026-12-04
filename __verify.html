@@ -2623,7 +2623,8 @@ function stampSVG(kind, mon) {
   function currentKey() { return logicalKey(new Date()); }
   function applyNight(now) {
     var h = now.getHours();
-    var on = (h >= NIGHT_FROM || h < NIGHT_TO);
+    /* 야간 구간이 자정을 넘나드는지(예: 22→7) 아니면 같은 날 안인지(예: 0→7)에 따라 판정한다. */
+    var on = (NIGHT_FROM < NIGHT_TO) ? (h >= NIGHT_FROM && h < NIGHT_TO) : (h >= NIGHT_FROM || h < NIGHT_TO);
     var was = document.body.classList.contains('is-night');
     document.documentElement.classList.toggle('is-night', on);
     document.body.classList.toggle('is-night', on);
