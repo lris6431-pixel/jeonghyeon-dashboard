@@ -453,7 +453,7 @@
 
 
   /* ============ 쉬는 날 화면 (주말·공휴일) ============ */
-  /* 쉬는 날에도 저녁 루틴('가방 정리'만 뺀 7개)을 체크할 수 있도록
+  /* 쉬는 날에도 저녁 루틴(유산균을 넣은 6개)을 체크할 수 있도록
      쉬는 날 안내 배너 + 진행률 + 루틴 카드를 함께 보여 준다. */
   .rest{display:none}
   body.is-rest .screen{grid-template-rows:auto auto auto minmax(0,1fr)}
@@ -2002,11 +2002,30 @@ function stampSVG(kind, mon) {
   /* ================= 모드 ================= */
   var modeInfo = { mode: 'morning', manual: false, lastAuto: '' };
   function autoMode(h) { return (h >= 7 && h < 14) ? 'morning' : 'evening'; }
-  /* 주말·쉬는 날 저녁 루틴: 하원 루틴에서 '가방 정리'만 뺀 7개 */
+  /* 주말·쉬는 날 저녁 루틴: 하원 루틴에서 '손발 씻기'·'가방 정리'·'저녁 먹기'를 빼고,
+     아침의 '유산균 먹기'를 맨 앞에 넣은 6개
+     (유산균 → 엘리하이 → 받아쓰기·숙제 → 비타민 먹기 → 코에픽 하기 → 샤워하기) */
   function isPackBag(t) { return !t ? false : (t.id === 'e7' || t.art === 'pack_bag' || t.text === '가방 정리'); }
+  /* 쉬는 날에는 하원 루틴의 손발 씻기(e6)·저녁 먹기(e1)·가방 정리(e7)를 쓰지 않는다. */
+  function isRestSkip(t) {
+    if (!t) return false;
+    return isPackBag(t) || t.id === 'e6' || t.id === 'e1' ||
+      t.art === 'wash_hands' || t.art === 'dinner' || t.text === '손발 씻기' || t.text === '저녁 먹기';
+  }
+  /* 아침 '유산균 먹기'의 이름·그림·포켓몬을 그대로 가져오되, 체크가 평일 아침 체크와
+     섞이지 않도록 쉬는 날 전용 id로 저녁 체크 저장소(checks.evening)에 담는다. */
+  var REST_PROBIO_ID = 'r1';
+  function restProbioTask() {
+    var mt = state.morning || [], pick = null, i;
+    for (i = 0; i < mt.length; i++) if (mt[i].art === 'probio') { pick = mt[i]; break; }
+    if (!pick) for (i = 0; i < mt.length; i++) if (mt[i].text === '유산균 먹기') { pick = mt[i]; break; }
+    var base = pick ? clone(pick) : { text: '유산균 먹기', art: 'probio', mon: 'jigglypuff' };
+    base.id = REST_PROBIO_ID;
+    return base;
+  }
   function restEveningTasks() {
-    var et = state.evening || [], out = [];
-    for (var i = 0; i < et.length; i++) if (!isPackBag(et[i])) out.push(et[i]);
+    var et = state.evening || [], out = [restProbioTask()];
+    for (var i = 0; i < et.length; i++) if (!isRestSkip(et[i])) out.push(et[i]);
     return out;
   }
   function currentTasks() {
@@ -2980,7 +2999,7 @@ function stampSVG(kind, mon) {
   }
 
   /* 지금 체크 상태 → 그날의 도감 기록(루틴 전부 완료 여부 + 포켓몬별 찍은 수)
-     쉬는 날(주말·공휴일·쉬는 날 모드)은 저녁 루틴이 '가방 정리'만 뺀 7개이므로 그 7개를 기준으로 센다. */
+     쉬는 날(주말·공휴일·쉬는 날 모드)은 저녁 루틴이 유산균을 넣은 6개이므로 그 6개를 기준으로 센다. */
   function keyDate(k) {
     var p = String(k || '').split('-');
     return new Date(+p[0] || 1970, Math.max(0, (+p[1] || 1) - 1), +p[2] || 1, 12, 0, 0, 0);
@@ -3148,9 +3167,12 @@ function stampSVG(kind, mon) {
     state.dayKey = lastKey; state.checks = { morning: {}, evening: {} }; state.supChecks = {}; saveState();
   }
   dexSyncToday();
+  /* 아침 6칸·하원 8칸에 없는 체크는 지운다. 단 쉬는 날 저녁 루틴 전용 항목(유산균)의
+     체크는 하원 루틴에 없어도 새로고침 때 사라지지 않도록 함께 남긴다. */
+  var restIds = restEveningTasks().map(function (t) { return t.id; });
   ['morning', 'evening'].forEach(function (m) {
     for (var id in state.checks[m]) {
-      if (!findTask(m, id)) delete state.checks[m][id];
+      if (!findTask(m, id) && !(m === 'evening' && restIds.indexOf(id) >= 0)) delete state.checks[m][id];
     }
   });
 
