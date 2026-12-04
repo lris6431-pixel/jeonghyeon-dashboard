@@ -453,10 +453,16 @@
 
 
   /* ============ 쉬는 날 화면 (주말·공휴일) ============ */
+  /* 쉬는 날에도 저녁 루틴('가방 정리'만 뺀 7개)을 체크할 수 있도록
+     쉬는 날 안내 배너 + 진행률 + 루틴 카드를 함께 보여 준다. */
   .rest{display:none}
-  body.is-rest .screen{grid-template-rows:auto minmax(0,1fr)}
-  body.is-rest #progressCard,body.is-rest .affirm,body.is-rest #deck,body.is-rest .supplies{display:none}
-  body.is-rest .rest{display:flex;flex-direction:column;gap:clamp(6px,1.05vh,14px);min-height:0;min-width:0}
+  body.is-rest .screen{grid-template-rows:auto auto auto minmax(0,1fr)}
+  body.is-rest .affirm,body.is-rest .supplies{display:none}
+  body.is-rest .rest{display:flex;flex-direction:column;gap:clamp(4px,.8vh,10px);min-height:0;min-width:0}
+  body.is-rest .holiday{flex:none;height:clamp(84px,16.5vh,190px)}
+  body.is-rest .hc-title{font-size:clamp(16px,3.2vh,36px)}
+  body.is-rest .hc-sub{font-size:clamp(9px,1.55vh,17px)}
+  body.is-rest .hc-scene{padding-bottom:clamp(6px,1.6vh,18px)}
 
   .rest-head{flex:none;display:flex;align-items:center;justify-content:center;
     gap:clamp(5px,.8vw,14px);min-width:0}
@@ -1662,7 +1668,8 @@ function stampSVG(kind, mon) {
   var WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=36.3466&longitude=127.4153&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FSeoul&forecast_days=2';
   var AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=36.3466&longitude=127.4153&current=pm10,pm2_5&timezone=Asia%2FSeoul';
   var WD = ['일', '월', '화', '수', '목', '금', '토'];
-  var NIGHT_FROM = 22, NIGHT_TO = 7;
+  /* 야간 검은 화면: 00시(자정)부터 아침 7시 직전까지. logicalKey의 하루 경계(NIGHT_TO=7)는 그대로 둔다. */
+  var NIGHT_FROM = 0, NIGHT_TO = 7;
 
   var DEFAULT_MORNING = [
     { id: 'm1', text: '아침 먹기', art: 'meal', mon: 'bulbasaur' },
@@ -1995,8 +2002,21 @@ function stampSVG(kind, mon) {
   /* ================= 모드 ================= */
   var modeInfo = { mode: 'morning', manual: false, lastAuto: '' };
   function autoMode(h) { return (h >= 7 && h < 14) ? 'morning' : 'evening'; }
-  function currentTasks() { return modeInfo.mode === 'morning' ? state.morning : state.evening; }
-  function currentChecks() { return state.checks[modeInfo.mode] || (state.checks[modeInfo.mode] = {}); }
+  /* 주말·쉬는 날 저녁 루틴: 하원 루틴에서 '가방 정리'만 뺀 7개 */
+  function isPackBag(t) { return !t ? false : (t.id === 'e7' || t.art === 'pack_bag' || t.text === '가방 정리'); }
+  function restEveningTasks() {
+    var et = state.evening || [], out = [];
+    for (var i = 0; i < et.length; i++) if (!isPackBag(et[i])) out.push(et[i]);
+    return out;
+  }
+  function currentTasks() {
+    if (restOn) return restEveningTasks();
+    return modeInfo.mode === 'morning' ? state.morning : state.evening;
+  }
+  function currentChecks() {
+    var m = restOn ? 'evening' : modeInfo.mode;
+    return state.checks[m] || (state.checks[m] = {});
+  }
 
   /* ================= 아이 이름 ================= */
   var lastPaintedName = '';
@@ -2265,7 +2285,7 @@ function stampSVG(kind, mon) {
 
   function renderDeck(force) {
     var tasks = currentTasks(), c = currentChecks();
-    var sig = modeInfo.mode + '|' + tasks.map(function (t) { return t.id + t.text + t.art + t.mon; }).join(',') + '|' +
+    var sig = (restOn ? 'rest' : modeInfo.mode) + '|' + tasks.map(function (t) { return t.id + t.text + t.art + t.mon; }).join(',') + '|' +
       tasks.map(function (t) { return c[t.id] ? 1 : 0; }).join('');
     if (!force && sig === lastDeckSig) return;
     lastDeckSig = sig;
@@ -2293,8 +2313,9 @@ function stampSVG(kind, mon) {
     var tasks = currentTasks(), total = tasks.length, done = doneCount(), left = total - done;
     var pct = total ? Math.round((done / total) * 100) : 0;
     var h = now.getHours(), mins = null, label = '오늘의 모험', big;
+    var eve = restOn || modeInfo.mode !== 'morning';
 
-    if (modeInfo.mode === 'morning') {
+    if (!restOn && modeInfo.mode === 'morning') {
       var dp = state.times.depart.split(':');
       var sp = state.times.start.split(':');
       var target = new Date(now.getTime()); target.setHours(+dp[0], +dp[1], 0, 0);
@@ -2318,6 +2339,8 @@ function stampSVG(kind, mon) {
       } else if (now >= bt && h >= 14) {
         label = '오늘도 수고했어요';
         big = '잠잘 시간이에요!';
+      } else if (restOn) {
+        label = restRoutineLabel(now);
       }
     }
     if (big === undefined) {
@@ -2344,14 +2367,14 @@ function stampSVG(kind, mon) {
     var bub;
     if (total && left === 0) bub = '모두 완료!';
     else if (pct >= 60) bub = '조금만 더!';
-    else bub = kidSuffix(name, false) + ' ' + (modeInfo.mode === 'morning' ? '같이 준비하자!' : '같이 하자!');
+    else bub = kidSuffix(name, false) + ' ' + ((modeInfo.mode === 'morning' && !restOn) ? '같이 준비하자!' : '같이 하자!');
     if (el.bubble.textContent !== bub) el.bubble.textContent = bub;
 
-    el.pgIcon.innerHTML = modeInfo.mode === 'morning' ? schoolSVG() : bedSVG();
+    el.pgIcon.innerHTML = eve ? bedSVG() : schoolSVG();
     el.pgStamp.innerHTML = stampSVG('special', 'jigglypuff');
     var allDone = total > 0 && left === 0;
     el.pgSmall.textContent = allDone ? '스페셜 배지 획득!' :
-      ((modeInfo.mode === 'morning' ? '출발 ' : '취침 ') + korTime(modeInfo.mode === 'morning' ? state.times.depart : state.times.bed));
+      ((eve ? '취침 ' : '출발 ') + korTime(eve ? state.times.bed : state.times.depart));
   }
 
   function korTime(t) {
@@ -2465,12 +2488,18 @@ function stampSVG(kind, mon) {
     el.restAffirm.textContent = aff;
     el.restSub.textContent = kidSuffix(name, false) + ', 오늘은 푹 쉬고 신나게 놀자!';
   }
+  function restRoutineLabel(d) {
+    return isWeekendRest(d) ? '주말 저녁 루틴' : '쉬는 날 저녁 루틴';
+  }
   function applyRest(now) {
     var want = isRestDay(now);
     if (want !== restOn) {
       restOn = want;
       document.body.classList.toggle('is-rest', want);
       if (el.restPanel) el.restPanel.setAttribute('aria-hidden', want ? 'false' : 'true');
+      lastDeckSig = '';
+      renderDeck(true);
+      renderProgress(now);
     }
     if (want) renderRest(now);
   }
@@ -2594,7 +2623,8 @@ function stampSVG(kind, mon) {
   function currentKey() { return logicalKey(new Date()); }
   function applyNight(now) {
     var h = now.getHours();
-    var on = (h >= NIGHT_FROM || h < NIGHT_TO);
+    /* 야간 구간이 자정을 넘나드는지(예: 22→7) 아니면 같은 날 안인지(예: 0→7)에 따라 판정한다. */
+    var on = (NIGHT_FROM < NIGHT_TO) ? (h >= NIGHT_FROM && h < NIGHT_TO) : (h >= NIGHT_FROM || h < NIGHT_TO);
     var was = document.body.classList.contains('is-night');
     document.documentElement.classList.toggle('is-night', on);
     document.body.classList.toggle('is-night', on);
@@ -2625,7 +2655,7 @@ function stampSVG(kind, mon) {
 
     applyNight(now);
     applyRest(now);
-    if (!restOn) renderProgress(now);
+    renderProgress(now);
 
     var key = currentKey();
     if (key !== lastKey) {
@@ -2949,18 +2979,26 @@ function stampSVG(kind, mon) {
     try { localStorage.setItem(DEX_STORE, JSON.stringify({ v: 1, days: dex.days, rest: dex.rest })); } catch (e) {}
   }
 
-  /* 지금 체크 상태 → 그날의 도감 기록(루틴 전부 완료 여부 + 포켓몬별 찍은 수) */
-  function dexSnap() {
+  /* 지금 체크 상태 → 그날의 도감 기록(루틴 전부 완료 여부 + 포켓몬별 찍은 수)
+     쉬는 날(주말·공휴일·쉬는 날 모드)은 저녁 루틴이 '가방 정리'만 뺀 7개이므로 그 7개를 기준으로 센다. */
+  function keyDate(k) {
+    var p = String(k || '').split('-');
+    return new Date(+p[0] || 1970, Math.max(0, (+p[1] || 1) - 1), +p[2] || 1, 12, 0, 0, 0);
+  }
+  function dexSnap(dayK) {
     var p = {}, md = 0, ed = 0;
-    var mt = state.morning || [], et = state.evening || [];
+    var day = (dayK && dexDayOK(dayK)) ? keyDate(dayK) : new Date();
+    var restDay = isRestDay(day);
+    var mt = state.morning || [];
+    var et = restDay ? restEveningTasks() : (state.evening || []);
     var mc = state.checks.morning || {}, ec = state.checks.evening || {};
     for (var i = 0; i < mt.length; i++) if (mc[mt[i].id]) { md++; p[mt[i].mon] = (p[mt[i].mon] || 0) + 1; }
     for (var j = 0; j < et.length; j++) if (ec[et[j].id]) { ed++; p[et[j].mon] = (p[et[j].mon] || 0) + 1; }
-    return { m: (mt.length && md === mt.length) ? 1 : 0, e: (et.length && ed === et.length) ? 1 : 0, p: p };
+    return { m: (!restDay && mt.length && md === mt.length) ? 1 : 0, e: (et.length && ed === et.length) ? 1 : 0, p: p };
   }
   function dexApply(key, prune) {
     if (!key || !dexDayOK(key)) return;
-    var s = dexSnap(), any = false;
+    var s = dexSnap(key), any = false;
     for (var mk in s.p) { any = true; break; }
     if (s.m || s.e || any) dex.days[key] = { m: s.m, e: s.e, p: s.p };
     else if (prune && dex.days[key]) delete dex.days[key];
