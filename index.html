@@ -403,6 +403,7 @@
   .suphead b{display:block;font-size:clamp(12.5px,2.05vh,20px);font-weight:900;color:#1E3A52;line-height:1.12;white-space:nowrap;letter-spacing:-.02em}
   .suphead b em{font-style:normal;color:#9DB8C7;margin:0 .12em}
   .suphead b span{font-size:.82em;color:#5C86A0;font-weight:900;letter-spacing:-.01em}
+  .suphead b .slab{font-size:1em;color:inherit;letter-spacing:-.02em}
   .suphead small{display:block;font-size:clamp(8.5px,1.3vh,13px);font-weight:900;color:#6B8DA2;line-height:1.1;white-space:nowrap}
   .supcount{margin-left:auto;flex:none;font-size:clamp(11px,1.8vh,18px);font-weight:900;color:#2E8B4F;
     background:#EAF8E7;border:1.5px solid #CFEBc9;border-radius:999px;padding:.1em .65em;white-space:nowrap}
@@ -435,6 +436,16 @@
     font-size:clamp(12px,2.1vh,21px);letter-spacing:-.02em}
   .chip.ev.w2{grid-column:span 6;justify-content:center}
   .chip.ev:active{transform:none}
+  /* 하원 후 '내일 유치원' 카드 — 체크가 아닌 안내용 칩 */
+  .chip.info{cursor:default}
+  .chip.info:active{transform:none}
+  .chip.nrest,.chip.nday{grid-column:span 12;justify-content:center;cursor:default;min-height:clamp(26px,3.6vh,34px);
+    letter-spacing:-.02em;padding-left:clamp(6px,.8vw,13px)}
+  .chip.nrest{border:2px solid #E3D2F6;background:linear-gradient(180deg,#FBF6FF,#EEE4FF);color:#6A4794;
+    font-size:clamp(11px,1.85vh,18px)}
+  .chip.nday{border:2px dashed #B9D5E6;background:#F2F9FD;color:#3C6B88;font-size:clamp(10px,1.7vh,16px)}
+  /* 쉬는 날 안내 두 줄도 카드 높이를 아침·하원 카드와 같게 유지 */
+  .supchips[data-mode="rest"]{min-height:clamp(58px,13.2vh,126px)}
   .divider{display:none}
   .tkd{display:flex;align-items:center;justify-content:center;gap:clamp(5px,.7vw,12px);min-width:0;min-height:0;
     background:linear-gradient(180deg,#FFF8F3 0%,#FFE7DA 100%);
@@ -941,7 +952,7 @@
     <div class="supcard">
       <div class="suphead">
         <span class="se">🎒</span>
-        <b>오늘의 준비물 <em>·</em> <span id="supDay">목요일</span></b>
+        <b><span class="slab" id="supLabel">오늘의 준비물</span> <em>·</em> <span id="supDay">목요일</span></b>
         <div class="supcount" id="supCount">0/0</div>
       </div>
       <div class="supchips" id="supChips"></div>
@@ -1872,7 +1883,7 @@ function stampSVG(kind, mon) {
     pgIcon: $('pgIcon'), pgSmall: $('pgSmall'), pgStamp: $('pgStamp'), progress: $('progressCard'),
     party: $('party'), partyStamp: $('partyStamp'), partyText: $('partyText'),
     affirm: $('affirmText'), deck: $('deck'),
-    chips: $('supChips'), supDay: $('supDay'), supCount: $('supCount'), tkd: $('tkdBox'), tkdText: $('tkdText'),
+    chips: $('supChips'), supLabel: $('supLabel'), supDay: $('supDay'), supCount: $('supCount'), tkd: $('tkdBox'), tkdText: $('tkdText'),
     modeM: $('modeMorning'), modeE: $('modeEvening'),
     gear: $('gearBtn'), modal: $('modal'), rows: $('editRows'), close: $('closeBtn'), done: $('doneBtn'),
     reset: $('resetChecks'), kid: $('kidInput'), start: $('startInput'), depart: $('departInput'), bed: $('bedInput'),
@@ -2434,21 +2445,35 @@ function stampSVG(kind, mon) {
     var s = SUPPLIES[dateKey(new Date())];
     return (s && s.bring && s.bring.length) ? s : null;
   }
-  function todayEvents() {
-    var s = datedSupply();
-    return (s && s.events) ? s.events.slice() : [];
-  }
-  function todayItems() {
-    var ds = datedSupply(), out = [];
-    if (ds) {
-      ds.bring.forEach(function (t) { if (t) out.push({ text: t, must: false }); });
-      (ds.common || []).forEach(function (t) { if (t) out.push({ text: t, must: true }); });
-      return out;
+  function supDataFor(d) {
+    var s = SUPPLIES[dateKey(d)], wd = String(d.getDay()), items = [];
+    if (s && s.bring && s.bring.length) {
+      s.bring.forEach(function (t) { if (t) items.push({ text: t, must: false }); });
+      (s.common || []).forEach(function (t) { if (t) items.push({ text: t, must: true }); });
+      return { dated: true, items: items, events: (s.events || []).slice() };
     }
-    var wd = String(new Date().getDay());
-    var list = (state.kind[wd] || []).slice();
-    out = list.map(function (t) { return { text: t, must: false }; });
-    (state.common || []).forEach(function (t) { if (t) out.push({ text: t, must: true }); });
+    (state.kind[wd] || []).forEach(function (t) { if (t) items.push({ text: t, must: false }); });
+    (state.common || []).forEach(function (t) { if (t) items.push({ text: t, must: true }); });
+    return { dated: false, items: items, events: [] };
+  }
+  function todayEvents() { return supDataFor(new Date()).events; }
+  function todayItems() { return supDataFor(new Date()).items; }
+  /* 내일 등원일 — 주말·공휴일은 건너뛴다 */
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function isSchoolDay(d) { return !isWeekendRest(d) && !holidayName(d); }
+  function nextSchoolDay(d) {
+    for (var i = 1; i <= 14; i++) { var t = addDays(d, i); if (isSchoolDay(t)) return t; }
+    return addDays(d, 1);
+  }
+  function shortDate(d) { return (d.getMonth() + 1) + '/' + d.getDate(); }
+  function supDayLabel(d) { return WD[d.getDay()] + '요일 (' + shortDate(d) + ')'; }
+  function supInfoChips(data) {
+    var out = '', evs = data.events, items = data.items;
+    var evCls = evs.length === 1 ? ' w1' : (evs.length === 2 ? ' w2' : '');
+    for (var j = 0; j < evs.length; j++) out += '<span class="chip ev' + evCls + '">' + esc(evs[j]) + '</span>';
+    for (var i = 0; i < items.length; i++) {
+      out += '<span class="chip info' + (items[i].must ? ' must' : '') + '">' + esc(items[i].text) + '</span>';
+    }
     return out;
   }
   function fitChips() {
@@ -2466,8 +2491,14 @@ function stampSVG(kind, mon) {
       }
     }
   }
+  /* 아침 모드: 오늘 준비물(체크) · 하원 모드: 내일 유치원 준비물(안내) */
   function renderSupplies() {
-    var items = todayItems(), evs = todayEvents(), html = '', done = 0;
+    if (!restOn && modeInfo.mode !== 'morning') renderTomorrowSupplies(new Date());
+    else renderTodaySupplies(new Date());
+    renderTkd();
+  }
+  function renderTodaySupplies(now) {
+    var data = supDataFor(now), items = data.items, evs = data.events, html = '', done = 0;
     var evCls = evs.length === 1 ? ' w1' : (evs.length === 2 ? ' w2' : '');
     for (var j = 0; j < evs.length; j++) {
       html += '<span class="chip ev' + evCls + '">' + esc(evs[j]) + '</span>';
@@ -2481,10 +2512,39 @@ function stampSVG(kind, mon) {
     if (!items.length && !evs.length) html = '<span class="chip" style="cursor:default">오늘은 준비물이 없어요</span>';
     el.chips.innerHTML = html;
     el.chips.setAttribute('data-rem', items.length ? String(items.length % 4) : 'empty');
+    el.chips.setAttribute('data-mode', 'today');
     fitChips();
-    el.supDay.textContent = WD[new Date().getDay()] + '요일';
+    el.supLabel.textContent = '오늘의 준비물';
+    el.supDay.textContent = WD[now.getDay()] + '요일';
     el.supCount.textContent = done + '/' + items.length;
-    renderTkd();
+  }
+  function renderTomorrowSupplies(now) {
+    var tm = addDays(now, 1), data, html, count, rem = 'empty';
+    if (isSchoolDay(tm)) {
+      data = supDataFor(tm);
+      html = supInfoChips(data);
+      if (!data.items.length && !data.events.length) html = '<span class="chip" style="cursor:default">아직 준비물 안내가 없어요</span>';
+      rem = data.items.length ? String(data.items.length % 4) : 'empty';
+      el.supLabel.textContent = '내일 유치원';
+      el.supDay.textContent = supDayLabel(tm);
+      count = data.items.length + '개';
+    } else {
+      /* 다음 날이 주말·공휴일: 쉬는 날 안내 + 다음 등원일에 챙길 것 한 줄 */
+      var nx = nextSchoolDay(now), nd = supDataFor(nx);
+      var bring = nd.items.filter(function (t) { return !t.must && t.text; }).map(function (t) { return t.text; });
+      var restNm = holidayName(tm) || (tm.getDay() === 6 ? '토요일' : '일요일');
+      html = '<span class="chip nrest">🎈 내일은 ' + esc(restNm) + '! 유치원에 안 가요</span>' +
+        '<span class="chip nday">📅 다음 등원일 ' + esc(supDayLabel(nx)) +
+        (bring.length ? ' · ' + esc(bring.join('·')) : '') + '</span>';
+      el.supLabel.textContent = '내일은 쉬는 날';
+      el.supDay.textContent = supDayLabel(tm);
+      count = '쉬는 날';
+    }
+    el.chips.innerHTML = html;
+    el.chips.setAttribute('data-rem', rem);
+    el.chips.setAttribute('data-mode', isSchoolDay(tm) ? 'tomorrow' : 'rest');
+    fitChips();
+    el.supCount.textContent = count;
   }
   function renderTkd() {
     var k = dateKey(new Date());
@@ -2661,6 +2721,7 @@ function stampSVG(kind, mon) {
     masterShownFor = '';
     renderDeck(true);
     renderProgress(new Date());
+    renderSupplies();
   }
 
   /* ================= 시계/야간/리셋 ================= */
